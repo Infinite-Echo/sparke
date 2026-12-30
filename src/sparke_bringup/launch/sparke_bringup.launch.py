@@ -49,14 +49,11 @@ def generate_launch_description():
     params = {'robot_description': doc.toxml()}
 
     i2cpwm_board_node = Node(
-        condition=IfCondition(PythonExpression([" not ", use_simulation])),
-        package="ros_i2cpwm_board",
-        executable="ros_i2cpwm_board",
-    )
-
-    spot_micro_motion_cmd_node = Node(
-        package="spot_micro_motion_cmd",
-        executable="spot_micro_motion_cmd_node",
+        condition=UnlessCondition(use_simulation),
+        package="ros2_i2cpwm_board",
+        executable="ros2_i2cpwm_board",
+        # The original servo calibration is in PWM ticks at 50 Hz.
+        parameters=[{"pwm_frequency": 50}],
     )
 
     motion_command_ld = IncludeLaunchDescription(
@@ -67,6 +64,7 @@ def generate_launch_description():
                 "motion_cmd.launch.py",
             )
         ),
+        launch_arguments={"use_simulation": use_simulation}.items(),
     )
 
     node_robot_state_publisher = Node(

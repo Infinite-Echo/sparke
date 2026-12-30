@@ -1,6 +1,6 @@
 #include "spot_micro_state.h"
 
-#include "spot_micro_kinematics/spot_micro_kinematics.h"
+#include "sparke_kinematics_adapter.h"
 #include "spot_micro_motion_cmd.h"
 
 using namespace smk;

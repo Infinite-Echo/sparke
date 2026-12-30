@@ -49,6 +49,10 @@ def generate_launch_description():
     declare_robot_name = DeclareLaunchArgument("robot_name", default_value="sparke")
     declare_use_sim_time = DeclareLaunchArgument("use_sim_time", default_value="True")
     declare_headless = DeclareLaunchArgument("headless", default_value="False")
+    declare_ros_control_file = DeclareLaunchArgument(
+        "ros_control_file",
+        default_value=os.path.join(gz_pkg_share, "params/simple_controller_effort_test.yaml"),
+    )
     # declare_gazebo_world = DeclareLaunchArgument(
     #     "world", default_value=os.path.join(gz_pkg_share, "worlds/default.world")
     # )
@@ -58,13 +62,7 @@ def generate_launch_description():
     headless = LaunchConfiguration("headless")
     # paused = LaunchConfiguration("paused")
     # lite = LaunchConfiguration("lite")
-    robot_controllers = PathJoinSubstitution(
-        [
-            FindPackageShare("sparke_description"),
-            "params",
-            "simple_controller_effort_test.yaml",
-        ]
-    )
+    robot_controllers = LaunchConfiguration("ros_control_file")
 
     robot_description_content = Command(
         [
@@ -148,7 +146,10 @@ def generate_launch_description():
 
     angle_joint_controller = Node(
         package="angle_joint_controller",
-        executable="angle_joint_controller",
+        executable="sparke_joint_controller",
+        parameters=[os.path.join(
+            get_package_share_directory("spot_micro_motion_cmd"), "config", "sim_sparke_params.yaml"
+        )],
     )
 
     # Delay start of robot_controller after `joint_state_broadcaster`
@@ -164,12 +165,13 @@ def generate_launch_description():
             declare_robot_name,
             declare_use_sim_time,
             declare_headless,
+            declare_ros_control_file,
             start_gazebo_server_cmd,
             start_gazebo_client_cmd,
             start_gazebo_spawner_cmd,
             control_node,
             joint_state_broadcaster_spawner,
             delay_robot_controller_spawner_after_joint_state_broadcaster_spawner,
-            angle_joint_controller
+            angle_joint_controller,
         ]
     )

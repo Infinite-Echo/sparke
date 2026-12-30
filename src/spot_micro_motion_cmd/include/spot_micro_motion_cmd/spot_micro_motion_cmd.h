@@ -17,7 +17,7 @@
 #include <tf2_ros/transform_broadcaster.h>
 
 #include "command.h"
-#include "spot_micro_kinematics/spot_micro_kinematics.h"
+#include "sparke_kinematics_adapter.h"
 #include "spot_micro_state.h"
 
 // Define a configuration struct
@@ -118,9 +118,8 @@ class SpotMicroMotionCmd : public rclcpp::Node {
     // Command object for encapsulating external commands
     Command cmd_; // Command object, encapsulate commands
 
-    // Spot Micro Kinematics object. Holds kinematic state of robot, and holds
-    // kinematics operations for setting position/orientation of the robot
-    smk::SpotMicroKinematics sm_;
+    // SPARKE kinematics adapter, using the gait controller's existing conventions
+    smk::SparkeKinematicsAdapter sm_;
 
     // Spot Micro Node Config object
     SpotMicroNodeConfig smnc_;
@@ -154,6 +153,7 @@ class SpotMicroMotionCmd : public rclcpp::Node {
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr walk_sub_;
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr vel_cmd_sub_;
     rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr body_angle_cmd_sub_;
+    rclcpp::Publisher<i2c_interfaces::msg::ServoArray>::SharedPtr servo_commands_pub_;
     rclcpp::Publisher<i2c_interfaces::msg::ServoArray>::SharedPtr servos_absolute_pub_;
     rclcpp::Publisher<i2c_interfaces::msg::ServoArray>::SharedPtr servos_proportional_pub_;
     rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr body_state_pub_;

@@ -10,6 +10,8 @@
 #include "tf2_eigen/tf2_eigen.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include <chrono>
+#include <cmath>
+#include <stdexcept>
 #include <eigen3/Eigen/Geometry>
 #include <functional>
 #include <memory>
@@ -21,7 +23,7 @@
 #include "i2c_interfaces/msg/servo_config.hpp"
 #include "i2c_interfaces/srv/servos_config.hpp"
 #include "spot_micro_idle.h"
-#include "spot_micro_kinematics/spot_micro_kinematics.h"
+#include "sparke_kinematics_adapter.h"
 #include "spot_micro_motion_cmd.h"
 #include "utils.h"
 
@@ -53,15 +55,15 @@ SpotMicroMotionCmd::SpotMicroMotionCmd(rclcpp::NodeOptions options)
     // Read in config parameters into smnc_
     readInConfigParameters();
 
-    // Initialize spot micro kinematics object of this class
-    sm_ = smk::SpotMicroKinematics(0.0f, 0.0f, 0.0f, smnc_.smc);
+    // Initialize the SPARKE kinematics adapter
+    sm_ = smk::SparkeKinematicsAdapter(0.0f, 0.0f, 0.0f, smnc_.smc);
 
     // Set an initial body height and stance cmd for idle mode
     body_state_cmd_.euler_angs = {.phi = 0.0f, .theta = 0.0f, .psi = 0.0f};
     body_state_cmd_.xyz_pos = {.x = 0.0f, .y = smnc_.lie_down_height, .z = 0.0f};
     body_state_cmd_.leg_feet_pos = getLieDownStance();
 
-    // Set the spot micro kinematics object to this initial command
+    // Set the SPARKE kinematics adapter to this initial command
     sm_.setBodyState(body_state_cmd_);
 
     // Set initial odometry state to zero
@@ -106,6 +108,11 @@ SpotMicroMotionCmd::SpotMicroMotionCmd(rclcpp::NodeOptions options)
 
     // Servos proportional publisher
     servos_proportional_pub_ = this->create_publisher<i2c_interfaces::msg::ServoArray>("servos_proportional", 1);
+
+    // The new I2C driver accepts raw PWM ticks and zero-based channels.
+    if (!this->get_parameter("use_simulation").as_bool()) {
+        servo_commands_pub_ = this->create_publisher<i2c_interfaces::msg::ServoArray>("servo_commands", 1);
+    }
 
     // Body state publisher for plotting
     body_state_pub_ = this->create_publisher<std_msgs::msg::Float32MultiArray>("body_state", 1);
@@ -164,7 +171,14 @@ void SpotMicroMotionCmd::runOnce() {
     }
 
     // Call method to handle input commands
-    handleInputCommands();
+    try {
+        handleInputCommands();
+    } catch (const std::domain_error& e) {
+        body_state_cmd_ = sm_.getBodyState();
+        resetEventCommands();
+        RCLCPP_WARN(this->get_logger(), "Skipping unreachable gait command: %s", e.what());
+        return;
+    }
 
     // Consume all event commands.
     // This resets all event commands if they were true. Doing this enforces a rising edge detection
@@ -188,7 +202,7 @@ void SpotMicroMotionCmd::runOnce() {
 }
 
 void SpotMicroMotionCmd::setServoCommandMessageData() {
-    // Set the state of the spot micro kinematics object by setting the foot
+    // Set the state of the SPARKE kinematics adapter by setting the foot
     // positions, body position, and body orientation. Retrieve joint angles and
     // set the servo cmd message data
     sm_.setBodyState(body_state_cmd_);
@@ -213,6 +227,7 @@ void SpotMicroMotionCmd::setServoCommandMessageData() {
 }
 
 void SpotMicroMotionCmd::publishServoProportionalCommand() {
+    i2c_interfaces::msg::ServoArray raw_commands;
     for (std::map<std::string, std::map<std::string, float>>::iterator iter = smnc_.servo_config.begin(); iter != smnc_.servo_config.end(); ++iter) {
 
         std::string servo_name = iter->first;
@@ -223,6 +238,10 @@ void SpotMicroMotionCmd::publishServoProportionalCommand() {
         float center_ang_rad = servo_config_params["center_angle_deg"] * M_PI / 180.0f;
         float servo_proportional_cmd = (cmd_ang_rad - center_ang_rad) / (smnc_.servo_max_angle_deg * M_PI / 180.0f);
 
+        if (!std::isfinite(servo_proportional_cmd)) {
+            RCLCPP_ERROR(this->get_logger(), "Invalid servo angle for %s", servo_name.c_str());
+            return;
+        }
         if (servo_proportional_cmd > 1.0f) {
             servo_proportional_cmd = 1.0f;
             RCLCPP_WARN(rclcpp::get_logger("rclcpp"), "Proportional Command above +1.0 was computed, clipped to 1.0");
@@ -236,15 +255,38 @@ void SpotMicroMotionCmd::publishServoProportionalCommand() {
 
         servo_array_.servos[servo_num - 1].servo = servo_num;
         servo_array_.servos[servo_num - 1].value = servo_proportional_cmd;
+
+        if (servo_commands_pub_) {
+            const float pwm = servo_config_params["center"] +
+                servo_config_params["direction"] * servo_config_params["range"] / 2.0f * servo_proportional_cmd;
+            if (!std::isfinite(pwm) || pwm < 0 || pwm > 4095) {
+                RCLCPP_ERROR(this->get_logger(), "Invalid PWM command for %s", servo_name.c_str());
+                return;
+            }
+            i2c_interfaces::msg::Servo servo;
+            servo.servo = servo_num - 1;
+            servo.value = std::round(pwm);
+            raw_commands.servos.push_back(servo);
+        }
     }
 
     // Publish message
     servos_proportional_pub_->publish(servo_array_);
+    if (servo_commands_pub_) {
+        servo_commands_pub_->publish(raw_commands);
+    }
 }
 
 void SpotMicroMotionCmd::publishZeroServoAbsoluteCommand() {
     // Publish the servo absolute message
     servos_absolute_pub_->publish(servo_array_absolute_);
+    if (servo_commands_pub_) {
+        auto raw_commands = servo_array_absolute_;
+        for (auto& servo : raw_commands.servos) {
+            --servo.servo;
+        }
+        servo_commands_pub_->publish(raw_commands);
+    }
 }
 
 SpotMicroNodeConfig SpotMicroMotionCmd::getNodeConfig() { return smnc_; }
@@ -513,117 +555,41 @@ void SpotMicroMotionCmd::publishStaticTransforms() {
 
     // Loop over all name pairs, publish the same transform
     for (auto it = foot_toe_pairs.begin(); it != foot_toe_pairs.end(); it++) {
-        tr_stamped = createTransform(it->first, it->second, 0.0, 0.0, -0.13, // TODO: Change to a parameter
+        tr_stamped = createTransform(it->first, it->second, 0.0, 0.0, -smnc_.smc.lower_leg_link_length,
                                      0.0, 0.0, 0.0, this->get_clock()->now());
         static_transform_br_->sendTransform(tr_stamped);
     }
 }
 
 void SpotMicroMotionCmd::publishDynamicTransforms() {
+    const auto transforms = sm_.getRobotTransforms();
+    const auto stamp = this->get_clock()->now();
 
-    // Get joint angles
-    LegsJointAngles joint_angs = sm_.getLegsJointAngles();
-
-    // Declare utility variables
-    geometry_msgs::msg::TransformStamped transform_stamped;
-    Affine3d temp_trans;
-
-    /////////////////
-    // ODOMETRY /////
-    /////////////////
     if (smnc_.publish_odom) {
-        transform_stamped = eigAndFramesToTrans(getOdometryTransform(), "odom", "base_footprint", this->get_clock()->now());
-        transform_br_->sendTransform(transform_stamped);
+        transform_br_->sendTransform(eigAndFramesToTrans(
+            getOdometryTransform(), "odom", "base_footprint", stamp));
     }
 
-    /////////////////
-    // BODY CENTER //
-    /////////////////
+    transform_br_->sendTransform(eigAndFramesToTrans(
+        matrix4fToAffine3d(transforms.bodyCenter), "base_footprint", "base_link", stamp));
 
-    temp_trans = matrix4fToAffine3d(sm_.getBodyHt());
+    const auto publish_leg = [this, &stamp](const std::string& name,
+                                             const LegRelativeTransforms& leg) {
+        const auto shoulder = name + "_shoulder_link";
+        const auto upper = name + "_leg_link";
+        const auto lower = name + "_foot_link";
+        transform_br_->sendTransform(eigAndFramesToTrans(
+            matrix4fToAffine3d(leg.shoulder), "base_link", shoulder, stamp));
+        transform_br_->sendTransform(eigAndFramesToTrans(
+            matrix4fToAffine3d(leg.upper_leg), shoulder, upper, stamp));
+        transform_br_->sendTransform(eigAndFramesToTrans(
+            matrix4fToAffine3d(leg.lower_leg), upper, lower, stamp));
+    };
 
-    // Rotate body center transform to desired coordinate system
-    // Original, kinematics, coordinate frame: x forward, y up, z right
-    // Desired orientation: x forward, y left, z up
-    // Rotate the robot frame +90 deg about the global +X axis (pre-multiply),
-    // then rotate the local coordinate system by -90 (post multiply)
-    temp_trans = AngleAxisd(M_PI / 2.0, Vector3d::UnitX()) * temp_trans * AngleAxisd(-M_PI / 2.0, Vector3d::UnitX());
-
-    // Create and broadcast the transform
-    transform_stamped = eigAndFramesToTrans(temp_trans, "base_footprint", "base_link", this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    /////////////////////
-    // FRONT RIGHT LEG //
-    /////////////////////
-    // Shoulder
-    transform_stamped = createTransform("base_link", "front_right_shoulder_link", smnc_.smc.body_length / 2.0, -smnc_.smc.body_width / 2.0, 0.0,
-                                        joint_angs.right_front.ang1, 0.0, 0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    // leg
-    transform_stamped = createTransform("front_right_shoulder_link", "front_right_leg_link", 0.0, -smnc_.smc.hip_link_length, 0.0, 0.0,
-                                        -joint_angs.right_front.ang2, 0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    // foot
-    transform_stamped = createTransform("front_right_leg_link", "front_right_foot_link", 0.0, 0.0, -smnc_.smc.upper_leg_link_length, 0.0,
-                                        -joint_angs.right_front.ang3, 0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    ////////////////////
-    // REAR RIGHT LEG //
-    ////////////////////
-    // shoulder
-    transform_stamped = createTransform("base_link", "rear_right_shoulder_link", -smnc_.smc.body_length / 2.0, -smnc_.smc.body_width / 2.0, 0.0,
-                                        joint_angs.right_back.ang1, 0.0, 0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    // leg
-    transform_stamped = createTransform("rear_right_shoulder_link", "rear_right_leg_link", 0.0, -smnc_.smc.hip_link_length, 0.0, 0.0,
-                                        -joint_angs.right_back.ang2, 0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    // foot
-    transform_stamped = createTransform("rear_right_leg_link", "rear_right_foot_link", 0.0, 0.0, -smnc_.smc.upper_leg_link_length, 0.0,
-                                        -joint_angs.right_back.ang3, 0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    ////////////////////
-    // FRONT LEFT LEG //
-    ////////////////////
-    // Shoulder
-    transform_stamped = createTransform("base_link", "front_left_shoulder_link", smnc_.smc.body_length / 2.0, smnc_.smc.body_width / 2.0, 0.0,
-                                        -joint_angs.left_front.ang1, 0.0, 0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    // leg
-    transform_stamped = createTransform("front_left_shoulder_link", "front_left_leg_link", 0.0, smnc_.smc.hip_link_length, 0.0, 0.0, joint_angs.left_front.ang2,
-                                        0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    // foot
-    transform_stamped = createTransform("front_left_leg_link", "front_left_foot_link", 0.0, 0.0, -smnc_.smc.upper_leg_link_length, 0.0,
-                                        joint_angs.left_front.ang3, 0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    ///////////////////
-    // REAR LEFT LEG //
-    ///////////////////
-    // shoulder
-    transform_stamped = createTransform("base_link", "rear_left_shoulder_link", -smnc_.smc.body_length / 2.0, smnc_.smc.body_width / 2.0, 0.0,
-                                        -joint_angs.left_back.ang1, 0.0, 0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    // leg
-    transform_stamped = createTransform("rear_left_shoulder_link", "rear_left_leg_link", 0.0, smnc_.smc.hip_link_length, 0.0, 0.0, joint_angs.left_back.ang2,
-                                        0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
-
-    // foot
-    transform_stamped = createTransform("rear_left_leg_link", "rear_left_foot_link", 0.0, 0.0, -smnc_.smc.upper_leg_link_length, 0.0, joint_angs.left_back.ang3,
-                                        0.0, this->get_clock()->now());
-    transform_br_->sendTransform(transform_stamped);
+    publish_leg("front_right", transforms.rightFrontLeg);
+    publish_leg("rear_right", transforms.rightBackLeg);
+    publish_leg("front_left", transforms.leftFrontLeg);
+    publish_leg("rear_left", transforms.leftBackLeg);
 }
 
 void SpotMicroMotionCmd::integrateOdometry() {

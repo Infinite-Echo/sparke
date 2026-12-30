@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.20)
 project(spot_micro_motion_cmd)
 
 if(NOT CMAKE_CXX_STANDARD)
@@ -15,17 +15,16 @@ find_package(tf2_ros REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_eigen REQUIRED)
 
-add_library(spot_micro_kinematics 
-  libs/spot_micro_kinematics_cpp/src/spot_micro_kinematics.cpp
-        libs/spot_micro_kinematics_cpp/src/utils.cpp
-        libs/spot_micro_kinematics_cpp/src/spot_micro_leg.cpp
-)
+add_subdirectory(libs/sparkeKinematics EXCLUDE_FROM_ALL)
+
+add_library(sparke_kinematics_adapter src/sparke_kinematics_adapter.cpp)
+target_include_directories(sparke_kinematics_adapter PUBLIC include/spot_micro_motion_cmd)
+target_link_libraries(sparke_kinematics_adapter PUBLIC sparke_base_IK)
 
 include_directories(
   include/spot_micro_motion_cmd
   src/smfsm
   src/rate_limited_first_order_filter
-  libs/spot_micro_kinematics_cpp/include
 )
 
 add_library(smfsm 
@@ -38,7 +37,7 @@ add_library(smfsm
 )
 
 target_link_libraries(smfsm
-                spot_micro_kinematics
+                sparke_kinematics_adapter
 )
 
 ament_target_dependencies(smfsm
@@ -48,7 +47,7 @@ add_executable(${PROJECT_NAME}_node src/spot_micro_motion_cmd.cpp src/spot_micro
 
 target_link_libraries(${PROJECT_NAME}_node
    smfsm
-   spot_micro_kinematics
+   sparke_kinematics_adapter
 )
 
 ament_export_dependencies(ament_cmake)
@@ -77,6 +76,8 @@ install(DIRECTORY
   config
   DESTINATION share/${PROJECT_NAME}/
 )
+
+install(FILES LICENSE.spot_micro_kinematics DESTINATION share/${PROJECT_NAME})
 
 install(TARGETS
   ${PROJECT_NAME}_node

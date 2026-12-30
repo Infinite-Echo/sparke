@@ -39,6 +39,7 @@ Keyboard commands for One Servo Control
   b: Save new min command value
   n: Save new center command value
   m: Save new max command value
+  t: Manually input a servo command
 
 
   anything else : Prompt again for command
@@ -59,6 +60,7 @@ keyDict = {
     "b": lambda x: x.set_min(x.value),
     "n": lambda x: x.set_center(x.value),
     "m": lambda x: x.set_max(x.value),
+    "t": lambda x: x.set_from_user_input(),
 }
 
 validCmds = ["quit", "oneServo", "allServos"]
@@ -74,11 +76,11 @@ class ServoConvert:
     for 1 ms, 1.5 ms, and 2 ms, respectively
     """
 
-    def __init__(self, id=1, center_value=306, direction=1):
+    def __init__(self, id=1, center_value=2000, direction=1):
         self.value = center_value
         self._center = center_value
-        self._min = 83
-        self._max = 520
+        self._min = 1000
+        self._max = 3000
         self._dir = direction
         self.id = id
 
@@ -91,6 +93,10 @@ class ServoConvert:
             print("Servo value not in range [0,4095]")
         else:
             self.value = value_in
+
+    def set_from_user_input(self):
+        user_input = input("Enter Value: ")
+        self.set_value(int(user_input))
 
     def set_center(self, center_val):
         """
@@ -149,7 +155,7 @@ class SpotMicroServoControl(Node):
 
         # Create the servo array publisher
         self.ros_pub_servo_array = self.create_publisher(
-            ServoArray, "/servos_absolute", 10
+            ServoArray, "/servo_commands", 10
         )
         self.get_logger().info("> Publisher corrrectly initialized")
 
@@ -160,7 +166,7 @@ class SpotMicroServoControl(Node):
 
     def send_servo_msg(self):
         for servo_key, servo_obj in self.servos.items():
-            self._servo_msg.servos[servo_obj.id].servo = servo_obj.id + 1
+            self._servo_msg.servos[servo_obj.id].servo = servo_obj.id
             self._servo_msg.servos[servo_obj.id].value = float(servo_obj.value)
             # self.get_logger().info("Sending to %s command %d"%(servo_key, servo_obj.value))
 
