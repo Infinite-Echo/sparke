@@ -1,8 +1,8 @@
 #pragma once
-#include "spot_micro_kinematics/spot_micro_kinematics.h"
+#include "sparke_kinematics_adapter.h"
 
 #include "rate_limited_first_order_filter.h"
-#include "spot_micro_kinematics/spot_micro_kinematics.h"
+#include "sparke_kinematics_adapter.h"
 #include "command.h"
 
 // Forward declaration of classes and structs. Can't include

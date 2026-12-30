@@ -1,15 +1,15 @@
 /**:
   ros__parameters:
     # Configuration parameters
-    use_simulation: true
+    use_simulation: false
 
     # Robot wireframe size parameters
     # Lengths representening a wireframe model of the robot. All lengths joint to joint
     hip_link_length: 0.055 # Straight line distance of the hip link (horizontal leg link)
-    upper_leg_link_length: 0.1075 # Straight line distance of the upper leg link, joint to joint
-    lower_leg_link_length: 0.130 # Straight line distance of the lower leg link, joint to joint
-    body_width: 0.078 # Horizontal width between hip joints
-    body_length: 0.186 # Length between shoulder joints
+    upper_leg_link_length: 0.125 # Straight line distance of the upper leg link, joint to joint
+    lower_leg_link_length: 0.135 # Straight line distance of the lower leg link, joint to joint
+    body_width: 0.110 # Horizontal width between hip joints
+    body_length: 0.202 # Length between shoulder joints
 
     # Stance parameters
     default_stand_height: 0.155   # Height of robot body center when standing

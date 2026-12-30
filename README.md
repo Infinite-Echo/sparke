@@ -12,10 +12,10 @@ This project is a work in progress. As a full-time college undergraduate, I find
 A gazebo simulation is being developed for SPARKE. As of August 22, 2023, the simulation is working on humble! Instructions on how to run the simulation can be found in the doc folder. Please keep in mind that the simulation is still very much a WIP. The inertia, PID gains, etc, need to be tuned.
 
 ### Kinematics Solver
-I've created an inverse kinematics solver for SPAKRE, which can be found in this repo: https://github.com/Infinite-Echo/sparkeKinematics.
+I've created forward and inverse kinematics for SPARKE, which are included as a Git submodule and can be found in this repo: https://github.com/Infinite-Echo/sparkeKinematics.
 
 ### Gait Generation
-Currently, the gait generation code used is a ROS2 port of mik4192's Spot Micro repo (https://github.com/mike4192/spotMicro). All I did was convert the code from ROS to ROS2, the underlying code is the same. Eventually, I hope to replace them with custom dynamic gait planners.
+SPARKE uses my ROS2 port of mike4192's Spot Micro gait controller and supporting keyboard and servo utilities (https://github.com/mike4192/spotMicro). The original kinematics library has been replaced with my own SPARKE forward and inverse kinematics, with an adapter to preserve the gait controller's interfaces and servo calibration.
 
 ## Roadmap
 
