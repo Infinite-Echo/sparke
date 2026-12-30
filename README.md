@@ -1,50 +1,37 @@
 # SPARKE (Servo Powered Autonomous Robot with Kinematic Enhancements)
+
 ## Project Overview
-This project aims to replicate the functionality of the Boston Dynamics Spot robot on a smaller scale by leveraging the power of ROS2 and Gazebo simulation. I started this project as a high school senior to help assist my recovery from spinal surgery.
+
+SPARKE is a DIY quadruped robot heavily inspired by the Boston Dynamics Spot. This repository started as a fork of [mike4192's Spot Micro](https://github.com/mike4192/spotMicro), but I've since detached it as development diverged significantly to focus on my own version of Spot Micro.
+
+I started working on SPARKE V1 while I was still in high school, and this repository contains my work on V2. I'd like to give the project a full rewrite in the future for V3.
 
 ![V1 and V2](./resources/images/v1_&_v2.JPG)
+
 ![V1 Standing](./resources/images/v1_standing.JPG)
 
-## Current Progress
-This project is a work in progress. As a full-time college undergraduate, I find it challenging to work on it consistently. There are often large gaps between updates.
+## Software
 
-### Gazebo Simulation
-A gazebo simulation is being developed for SPARKE. As of August 22, 2023, the simulation is working on humble! Instructions on how to run the simulation can be found in the doc folder. Please keep in mind that the simulation is still very much a WIP. The inertia, PID gains, etc, need to be tuned.
+### Kinematics
 
-### Kinematics Solver
-I've created forward and inverse kinematics for SPARKE, which are included as a Git submodule and can be found in this repo: https://github.com/Infinite-Echo/sparkeKinematics.
+I developed my own forward and inverse kinematics library for SPARKE in both Python and C++. The library supports full-body kinematics, taking into account the position and orientation of the robot's body and each of its four legs.
+
+The C++ implementation is integrated into SPARKE's motion controller through a Git submodule.
+
+Repository: [sparkeKinematics](https://github.com/Infinite-Echo/sparkeKinematics)
 
 ### Gait Generation
-SPARKE uses my ROS2 port of mike4192's Spot Micro gait controller and supporting keyboard and servo utilities (https://github.com/mike4192/spotMicro). The original kinematics library has been replaced with my own SPARKE forward and inverse kinematics, with an adapter to preserve the gait controller's interfaces and servo calibration.
 
-## Roadmap
+SPARKE currently uses a ROS2 port of mike4192's original Spot Micro gait controller. I ported the controller to ROS2 and replaced its original kinematics backend with my own implementation, accounting for differences in coordinate systems, joint-angle conventions, and robot geometry.
 
-### Reinforcement Learning
-I have been working on a reinforcement learning environment to create a gait generator for SPARKE, which can be found in this repo: https://github.com/Infinite-Echo/SparkeEnvs. I spent most of the Summer of 2024 working on reinforcement learning, and it is not finished yet. The basic environment is complete, but the reward function needs tuning.
+### Hardware Control
 
-### Nav2
-I have worked on many projects with Nav2 and am familiar with the framework. Once I am satisfied with SPARKE's gait, I will add Nav2 to this project.
+SPARKE's 12 servos are controlled using a PCA9685 PWM controller over I2C. I ported and subsequently reworked the original [I2C PWM board driver](https://gitlab.com/bradanlane/ros-i2cpwmboard) for ROS2, along with modifications to the servo control and calibration utilities.
 
-#### SLAM
-I purchased an RPLidar A1 a while ago, and I plan to use it for SLAM.
+### Simulation
 
-### Custom Hardware
-I have been developing my own Nvidia Jetson Orin Nano carrier board. However, due to the recent price change, the Jetson Orin Nano is out of stock everywhere, and I am unwilling to risk my only module getting burnt by testing my carrier board. Therefore, I cannot test the current carrier board revision until I receive the module I back-ordered. I will make the repo public containing the KiCad files soon.
-
-### Follow the Leader
-One of the major features I want to add is the ability to make the robot follow a designated leader. Once implemented, the robot can lock onto a person and autonomously navigate while avoiding obstacles. However, I will not work on this until the gait planning is reliable and the robot can handle complex environments.
-
-## Electronics
-Currently, V2 runs on a Raspberry Pi 4B 8gb. The servo motors are controlled by a PCA9685 PWM I2C driver (https://www.adafruit.com/product/815). Each leg has three motors: shoulders/hips, elbows/knees, and wrist/ankles. 
+I developed a Gazebo simulation for SPARKE using ROS2, URDF/Xacro, and ros2_control. The simulation supports joint trajectory control and integration with the robot's motion controller, although the physical parameters and controller gains still require tuning.
 
 ## 3D Models
-SPARKE's 3D models come from the SpotMicroAI project.
-3D Models: https://gitlab.com/public-open-source/spotmicroai/3dprinting
 
-## How to Contribute
-While this project is currently a personal endeavor, I'm open to collaboration and contributions. If you're passionate about robotics, ROS2, Gazebo simulation, or any related field, feel free to reach out. Let's discuss potential areas of collaboration and innovation.
-
-Contact
-If you're interested in this project or have any questions, you can reach out to me via email at InfiniteEchoRobotics@gmail.com. I'm looking forward to connecting with fellow enthusiasts and creators!
-
-> Note: This README provides an overview of the project and its current status. For detailed technical information, code documentation, and updates, please refer to the project's source code and documentation.
+The 3D models used for SPARKE come from [KDY0523's SpotMicro on Thingiverse](https://www.thingiverse.com/thing:3445283). I also use the reinforcement modifications from [mike4192's Spot Micro](https://github.com/mike4192/spotMicro).
